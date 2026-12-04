@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       desktop_sha:
-        description: Full tested Lore-Hex/confidential-cowork-desktop confidential-desktop SHA
+        description: Full tested Lore-Hex/confidential-cowork-desktop cowork-rebuild SHA
         required: true
         type: string
 
@@ -37,18 +37,21 @@ jobs:
       - name: Verify immutable reviewed source
         env:
           DESKTOP_SHA: ${{ inputs.desktop_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$DESKTOP_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git -C desktop rev-parse HEAD)" = "$DESKTOP_SHA"
-          git -C desktop fetch --no-tags --depth=1 origin confidential-desktop
+          git -C desktop fetch --no-tags --depth=1 origin cowork-rebuild
           test "$(git -C desktop rev-parse FETCH_HEAD)" = "$DESKTOP_SHA"
+          gh api "repos/Lore-Hex/confidential-cowork-desktop/actions/workflows/trusted-cowork-ci.yml/runs?head_sha=$DESKTOP_SHA&status=success&per_page=100" \
+            --jq '.workflow_runs | any(.conclusion == "success" and .status == "completed" and .head_branch == "cowork-rebuild")' | grep -qx true
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.2
+          bun-version: 1.4.4
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
@@ -70,7 +73,7 @@ jobs:
           set -euo pipefail
           export OPENCODE_VERSION="$(node -p 'require("./package.json").version')"
           export OPENCODE_CLI_DIST="$GITHUB_WORKSPACE/desktop/packages/cli/dist"
-          (cd ../cli && bun run script/build.ts --single --baseline --skip-install --skip-web-ui)
+          (cd ../cli && bun run script/build.ts --single --baseline --skip-install)
           bun run build
           bun scripts/confidential-runtime-smoke.ts
           bun scripts/confidential-desktop-smoke.ts
