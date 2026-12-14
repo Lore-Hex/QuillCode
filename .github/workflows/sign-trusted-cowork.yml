@@ -22,7 +22,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -55,28 +55,28 @@ jobs:
       - name: Install dependencies
         working-directory: desktop
         run: bun install --frozen-lockfile
-      - name: Verify desktop privacy and runtime
+      - name: Verify native toolchain and desktop privacy
         working-directory: desktop/packages/desktop
         run: |
           set -euo pipefail
+          rustup toolchain install
+          cargo fmt -p trusted-cowork --check
+          cargo clippy --locked -p trusted-cowork --no-deps -- -D warnings
+          cd ../cowork
           bun typecheck
-          bun test src/main electron-builder.config.test.ts --timeout 30000
+          bun run test
           cd ../core
           bun typecheck
           bun run script/test.ts test/config/confidential.test.ts
-      - name: Build production desktop
-        working-directory: desktop/packages/desktop
+      - name: Build and check native bundle before signing
+        working-directory: desktop/packages/cowork
         env:
           OPENCODE_CHANNEL: prod
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           set -euo pipefail
-          export OPENCODE_VERSION="$(node -p 'require("./package.json").version')"
-          export OPENCODE_CLI_DIST="$GITHUB_WORKSPACE/desktop/packages/cli/dist"
-          (cd ../cli && bun run script/build.ts --single --baseline --skip-install)
-          bun run build
-          bun scripts/confidential-runtime-smoke.ts
-          bun scripts/confidential-desktop-smoke.ts
+          bash bundle-macos.sh release
+          bun package-smoke.ts
       - name: Import signing credentials
         env:
           CERTIFICATE_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_BASE64 }}
@@ -114,9 +114,9 @@ jobs:
         with:
           name: trusted-cowork-signed-${{ matrix.runner }}-${{ inputs.desktop_sha }}
           path: |
-            desktop/packages/desktop/dist/Trusted-Cowork-*.dmg
-            desktop/packages/desktop/dist/Trusted-Cowork-*.sha256
-            desktop/packages/desktop/dist/source-provenance.json
+            desktop/packages/cowork/dist/Trusted-Cowork-*.dmg
+            desktop/packages/cowork/dist/Trusted-Cowork-*.sha256
+            desktop/packages/cowork/dist/source-provenance.json
           if-no-files-found: error
           retention-days: 3
       - name: Remove signing material
