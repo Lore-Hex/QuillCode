@@ -98,6 +98,10 @@ if [[ "$UPDATE_CHANNEL" == "stable" ]]; then
     exit 2
   fi
 fi
+if [[ -n "$SIGNING_IDENTITY" && ( -z "$NOTARY_KEY_ID" || -z "$NOTARY_ISSUER_ID" || -z "$NOTARY_KEY_PATH" ) ]]; then
+  echo "Developer ID signing requires notarization; Gatekeeper blocks a signed but unnotarized download." >&2
+  exit 2
+fi
 
 cd "$ROOT_DIR"
 rm -rf "$DIST_DIR"
@@ -230,6 +234,13 @@ codesign=$CODESIGN_KIND
 signingTeamIdentifier=${SIGNING_TEAM_IDENTIFIER:-none}
 notarized=$NOTARIZED
 INFO
+
+# The published-release verifier requires a cli entry naming the CLI tarball.
+# Only the standard edition ships one, so emit it exactly when it was built
+# rather than writing an empty key the verifier would reject.
+if [[ -n "$CLI_TARBALL" ]]; then
+  printf 'cli=%s\n' "$(basename "$CLI_TARBALL")" >> "$BUILD_INFO"
+fi
 
 (
   cd "$ASSET_DIR"
